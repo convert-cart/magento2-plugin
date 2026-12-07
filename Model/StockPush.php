@@ -265,7 +265,12 @@ class StockPush
             }
         }
         $entities = $this->resolveEntities($connection, array_keys($skus));
-        $changes = $this->computeChanges($connection, $stockId, $entities);
+        $changes = $this->computeChanges(
+            $connection,
+            $stockId,
+            $entities,
+            !empty($config['push_quantity'])
+        );
         if (empty($changes)) {
             return $maxId;
         }
@@ -340,14 +345,19 @@ class StockPush
      * self-compensates. SKUs with no source item in this stock are
      * skipped entirely rather than pushed as zero.
      *
-     * @param AdapterInterface $connection DB connection
-     * @param int              $stockId    Stock id
-     * @param array            $entities   sku => entity_id map
+     * @param AdapterInterface $connection      DB connection
+     * @param int              $stockId         Stock id
+     * @param array            $entities        sku => entity_id map
+     * @param bool             $includeQuantity Also emit physical source quantity
      *
      * @return array changes list for the push payload
      */
-    private function computeChanges(AdapterInterface $connection, int $stockId, array $entities): array
-    {
+    private function computeChanges(
+        AdapterInterface $connection,
+        int $stockId,
+        array $entities,
+        bool $includeQuantity = false
+    ): array {
         if (empty($entities)) {
             return [];
         }
@@ -385,11 +395,15 @@ class StockPush
             if (!isset($entities[$sku])) {
                 continue;
             }
-            $changes[] = [
+            $change = [
                 'id' => $entities[$sku],
                 'sku' => $sku,
                 'salableQuantity' => (float)$row['src_qty'] + (isset($rsvMap[$sku]) ? $rsvMap[$sku] : 0.0),
             ];
+            if ($includeQuantity) {
+                $change['quantity'] = (float)$row['src_qty'];
+            }
+            $changes[] = $change;
         }
         return $changes;
     }

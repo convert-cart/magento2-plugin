@@ -33,6 +33,11 @@
                     <label>Push Endpoint</label>
                     <comment>Base URL for stock quantity push webhooks.</comment>
                 </field>
+                <field id="push_quantity" translate="label" sortOrder="6" showInDefault="1" showInWebsite="1" showInStore="0" type="select">
+                    <label>Include Physical Quantity</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Also send the stock-scoped physical source quantity alongside salable quantity.</comment>
+                </field>
             </group>
         </section>
     </system>

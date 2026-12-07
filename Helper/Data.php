@@ -134,6 +134,7 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
             'data_source_id' => $this->scopeConfig->getValue($basePath . 'push_datasource_id', $scope, $websiteCode),
             'secret' => $this->scopeConfig->getValue($basePath . 'push_secret', $scope, $websiteCode),
             'endpoint' => $this->scopeConfig->getValue($basePath . 'push_endpoint', $scope, $websiteCode),
+            'push_quantity' => (bool)$this->scopeConfig->getValue($basePath . 'push_quantity', $scope, $websiteCode),
         ];
     }
 
