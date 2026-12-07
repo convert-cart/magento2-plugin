@@ -80,7 +80,11 @@ class PluginInfo implements PluginInfoInterface
 
         $magentoVersion = $this->productMetadata->getVersion();
 
-        $requiredTables = ['convertcart_sync_activity'];
+        $requiredTables = [
+            'convertcart_sync_activity',
+            'convertcart_stock_changes',
+            'convertcart_stock_changes_state'
+        ];
         $existingTables = $this->connection->listTables();
 
         $tablesExist = [];
@@ -93,7 +97,11 @@ class PluginInfo implements PluginInfoInterface
             'update_cpe_after_insert_catalog_product_entity_decimal',
             'update_cpe_after_update_catalog_product_entity_decimal',
             'update_cpe_after_insert_catalog_inventory_stock_item',
-            'update_cpe_after_update_catalog_inventory_stock_item'
+            'update_cpe_after_update_catalog_inventory_stock_item',
+            'cc_stock_changes_after_insert_inventory_source_item',
+            'cc_stock_changes_after_update_inventory_source_item',
+            'cc_stock_changes_after_delete_inventory_source_item',
+            'cc_stock_changes_after_insert_inventory_reservation'
         ];
 
         // Raw SQL is required here to detect triggers in the database (Magento API does not provide this)

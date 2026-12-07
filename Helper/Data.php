@@ -103,6 +103,41 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
     }
 
     /**
+     * Check if the stock quantity push is enabled for a website.
+     *
+     * @param string $websiteCode Website code
+     *
+     * @return bool
+     */
+    public function isPushEnabled(string $websiteCode): bool
+    {
+        return (bool)$this->scopeConfig->getValue(
+            'convertcart/configuration/push_enabled',
+            \Magento\Store\Model\ScopeInterface::SCOPE_WEBSITES,
+            $websiteCode
+        );
+    }
+
+    /**
+     * Get stock push configuration for a website.
+     *
+     * @param string $websiteCode Website code
+     *
+     * @return array
+     */
+    public function getPushConfig(string $websiteCode): array
+    {
+        $basePath = 'convertcart/configuration/';
+        $scope = \Magento\Store\Model\ScopeInterface::SCOPE_WEBSITES;
+        return [
+            'domain_id' => $this->scopeConfig->getValue($basePath . 'domainid', $scope, $websiteCode),
+            'data_source_id' => $this->scopeConfig->getValue($basePath . 'push_datasource_id', $scope, $websiteCode),
+            'secret' => $this->scopeConfig->getValue($basePath . 'push_secret', $scope, $websiteCode),
+            'endpoint' => $this->scopeConfig->getValue($basePath . 'push_endpoint', $scope, $websiteCode),
+        ];
+    }
+
+    /**
      * Get the module version from module list.
      *
      * @return string|null

@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Store:etc/config.xsd">
+    <default>
+        <convertcart>
+            <configuration>
+                <push_enabled>0</push_enabled>
+                <push_endpoint>https://d4.convertcart.com</push_endpoint>
+            </configuration>
+        </convertcart>
+    </default>
+</config>

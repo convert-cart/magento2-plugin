@@ -66,7 +66,11 @@ class Uninstall implements UninstallInterface
                 'update_cpe_after_update_catalog_inventory_stock_item',
                 'update_cpe_after_insert_inventory_source_item',
                 'update_cpe_after_update_inventory_source_item',
-                'update_cpe_after_insert_inventory_reservation'
+                'update_cpe_after_insert_inventory_reservation',
+                'cc_stock_changes_after_insert_inventory_source_item',
+                'cc_stock_changes_after_update_inventory_source_item',
+                'cc_stock_changes_after_delete_inventory_source_item',
+                'cc_stock_changes_after_insert_inventory_reservation'
             ];
             foreach ($triggerNames as $triggerName) {
                 $triggerExists = $conn->fetchOne(
@@ -82,6 +86,14 @@ class Uninstall implements UninstallInterface
                     } catch (\Exception $e) {
                         $this->logger->error("Error dropping trigger $triggerName: " . $e->getMessage());
                     }
+                }
+            }
+
+            foreach (['convertcart_stock_changes', 'convertcart_stock_changes_state'] as $feedTable) {
+                $feedTableName = $setup->getTable($feedTable);
+                if ($conn->isTableExists($feedTableName)) {
+                    $this->logger->info("Dropping table: $feedTableName");
+                    $conn->dropTable($feedTableName);
                 }
             }
 
