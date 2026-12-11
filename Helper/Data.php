@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Convertcart\Analytics\Helper;
 
 use Magento\Framework\Module\ModuleListInterface;
+use Magento\Store\Model\StoreManagerInterface;
 
 class Data extends \Magento\Framework\App\Helper\AbstractHelper
 {
@@ -23,19 +24,29 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
     protected $moduleList;
 
     /**
+     * Store manager instance.
+     *
+     * @var StoreManagerInterface
+     */
+    protected $storeManager;
+
+    /**
      * Constructor for the Helper Data class.
      *
      * @param \Magento\Framework\App\Helper\Context              $context     Helper context
      * @param \Magento\Framework\App\Config\ScopeConfigInterface $scopeConfig Scope config
      * @param ModuleListInterface                                $moduleList  Module list
+     * @param StoreManagerInterface                              $storeManager Store manager
      */
     public function __construct(
         \Magento\Framework\App\Helper\Context $context,
         \Magento\Framework\App\Config\ScopeConfigInterface $scopeConfig,
-        ModuleListInterface $moduleList
+        ModuleListInterface $moduleList,
+        StoreManagerInterface $storeManager
     ) {
         $this->scopeConfig = $scopeConfig;
         $this->moduleList = $moduleList;
+        $this->storeManager = $storeManager;
         parent::__construct($context);
     }
 
@@ -100,6 +111,60 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
         } else {
             return $clientKey;
         }
+    }
+
+    /**
+     * Check if the stock quantity push is enabled for a website.
+     *
+     * @param string $websiteCode Website code
+     *
+     * @return bool
+     */
+    public function isPushEnabled(string $websiteCode): bool
+    {
+        return (bool)$this->scopeConfig->getValue(
+            'convertcart/configuration/push_enabled',
+            \Magento\Store\Model\ScopeInterface::SCOPE_WEBSITES,
+            $websiteCode
+        );
+    }
+
+    /**
+     * Get stock push configuration for a website.
+     *
+     * @param string $websiteCode Website code
+     *
+     * @return array
+     */
+    public function getPushConfig(string $websiteCode): array
+    {
+        $basePath = 'convertcart/configuration/';
+        $scope = \Magento\Store\Model\ScopeInterface::SCOPE_WEBSITES;
+        $domainId = $this->scopeConfig->getValue($basePath . 'domainid', $scope, $websiteCode);
+        if (empty($domainId)) {
+            // domainid may be saved at store scope (the field is visible there);
+            // website-scope reads cannot see store-level values, so fall back
+            // through the website's default store.
+            try {
+                $defaultStore = $this->storeManager->getWebsite($websiteCode)->getDefaultStore();
+                if ($defaultStore) {
+                    $domainId = $this->scopeConfig->getValue(
+                        $basePath . 'domainid',
+                        \Magento\Store\Model\ScopeInterface::SCOPE_STORES,
+                        $defaultStore->getCode()
+                    );
+                }
+            } catch (\Throwable $e) {
+                $domainId = null;
+            }
+        }
+        return [
+            'domain_id' => $domainId,
+            'data_source_id' => $this->scopeConfig->getValue($basePath . 'push_datasource_id', $scope, $websiteCode),
+            'secret' => $this->scopeConfig->getValue($basePath . 'push_secret', $scope, $websiteCode),
+            'endpoint' => $this->scopeConfig->getValue($basePath . 'push_endpoint', $scope, $websiteCode),
+            'push_quantity' => (bool)$this->scopeConfig->getValue($basePath . 'push_quantity', $scope, $websiteCode),
+        ];
     }
 
     /**

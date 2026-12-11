@@ -15,6 +15,29 @@
                     <label>Domain Id</label>
                     <comment>Contact ConvertCart to get this key.</comment>
                 </field>
+                <field id="push_enabled" translate="label" sortOrder="2" showInDefault="1" showInWebsite="1" showInStore="0" type="select">
+                    <label>Enable Stock Quantity Push</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Pushes salable quantity changes to ConvertCart every 5 minutes.</comment>
+                </field>
+                <field id="push_datasource_id" translate="label" sortOrder="3" showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>Push Data Source ID</label>
+                    <comment>ConvertCart data source ID that receives stock quantity pushes.</comment>
+                </field>
+                <field id="push_secret" translate="label" sortOrder="4" showInDefault="1" showInWebsite="1" showInStore="0" type="obscure">
+                    <label>Push Secret</label>
+                    <backend_model>Magento\Config\Model\Config\Backend\Encrypted</backend_model>
+                    <comment>Shared secret used to authenticate stock quantity pushes.</comment>
+                </field>
+                <field id="push_endpoint" translate="label" sortOrder="5" showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>Push Endpoint</label>
+                    <comment>Base URL for stock quantity push webhooks.</comment>
+                </field>
+                <field id="push_quantity" translate="label" sortOrder="6" showInDefault="1" showInWebsite="1" showInStore="0" type="select">
+                    <label>Include Physical Quantity</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Also send the stock-scoped physical source quantity alongside salable quantity.</comment>
+                </field>
             </group>
         </section>
     </system>

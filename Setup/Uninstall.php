@@ -66,7 +66,13 @@ class Uninstall implements UninstallInterface
                 'update_cpe_after_update_catalog_inventory_stock_item',
                 'update_cpe_after_insert_inventory_source_item',
                 'update_cpe_after_update_inventory_source_item',
-                'update_cpe_after_insert_inventory_reservation'
+                'update_cpe_after_insert_inventory_reservation',
+                'cc_stock_changes_after_insert_inventory_source_item',
+                'cc_stock_changes_after_update_inventory_source_item',
+                'cc_stock_changes_after_delete_inventory_source_item',
+                'cc_stock_changes_after_insert_inventory_reservation',
+                'cc_stock_changes_after_insert_inventory_source_stock_link',
+                'cc_stock_changes_after_delete_inventory_source_stock_link'
             ];
             foreach ($triggerNames as $triggerName) {
                 $triggerExists = $conn->fetchOne(
@@ -85,11 +91,19 @@ class Uninstall implements UninstallInterface
                 }
             }
 
+            foreach (['convertcart_stock_changes', 'convertcart_stock_changes_state'] as $feedTable) {
+                $feedTableName = $setup->getTable($feedTable);
+                if ($conn->isTableExists($feedTableName)) {
+                    $this->logger->info("Dropping table: $feedTableName");
+                    $conn->dropTable($feedTableName);
+                }
+            }
+
             $this->logger->info('Removing module entry from setup_module...');
             $conn->delete($setup->getTable('setup_module'), ['module = ?' => 'Convertcart_Analytics']);
 
             $this->logger->info('Removing module configurations from core_config_data...');
-            $conn->delete($setup->getTable('core_config_data'), ['path LIKE ?' => 'convertcart_analytics/%']);
+            $conn->delete($setup->getTable('core_config_data'), ['path LIKE ?' => 'convertcart/%']);
             $setup->endSetup();
             $this->logger->info('Convertcart_Analytics Uninstall completed successfully.');
         } catch (\Exception $e) {

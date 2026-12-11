@@ -112,6 +112,166 @@ class UpgradeSchema implements \Magento\Framework\Setup\UpgradeSchemaInterface
             }
         }
 
+        if (version_compare($context->getVersion(), '1.0.21', '<')) {
+            $stockChangesTable = $setup->getTable('convertcart_stock_changes');
+            if (!$conn->isTableExists($stockChangesTable)) {
+                $table = $conn->newTable($stockChangesTable)
+                    ->addColumn(
+                        'id',
+                        Table::TYPE_INTEGER,
+                        null,
+                        ['unsigned'=>true,'nullable'=>false,'auto_increment' => true,'primary'=>true]
+                    )
+                    ->addColumn(
+                        'sku',
+                        Table::TYPE_TEXT,
+                        64,
+                        ['nullable'=>false]
+                    )
+                    ->addColumn(
+                        'product_id',
+                        Table::TYPE_INTEGER,
+                        null,
+                        ['unsigned'=>true,'nullable'=>true]
+                    )
+                    ->addColumn(
+                        'stock_id',
+                        Table::TYPE_SMALLINT,
+                        null,
+                        ['unsigned'=>true,'nullable'=>true]
+                    )
+                    ->addColumn(
+                        'changed_at',
+                        Table::TYPE_TIMESTAMP,
+                        null,
+                        ['nullable' => false, 'default' => Table::TIMESTAMP_INIT]
+                    )
+                    ->addIndex(
+                        $setup->getIdxName('convertcart_stock_changes', ['changed_at']),
+                        ['changed_at']
+                    )
+                    ->setOption('charset', 'utf8');
+                $conn->createTable($table);
+            }
+
+            $stockChangesStateTable = $setup->getTable('convertcart_stock_changes_state');
+            if (!$conn->isTableExists($stockChangesStateTable)) {
+                $table = $conn->newTable($stockChangesStateTable)
+                    ->addColumn(
+                        'website_code',
+                        Table::TYPE_TEXT,
+                        64,
+                        ['nullable'=>false,'primary'=>true]
+                    )
+                    ->addColumn(
+                        'last_id',
+                        Table::TYPE_INTEGER,
+                        null,
+                        ['unsigned'=>true,'nullable'=>false,'default'=>0]
+                    )
+                    ->addColumn(
+                        'updated_at',
+                        Table::TYPE_TIMESTAMP,
+                        null,
+                        ['nullable' => false, 'default' => Table::TIMESTAMP_INIT]
+                    )
+                    ->setOption('charset', 'utf8');
+                $conn->createTable($table);
+            }
+
+            $sourceItemTable = $setup->getTable('inventory_source_item');
+            $stockLinkTable = $setup->getTable('inventory_source_stock_link');
+            $feedTriggers = [
+                [
+                    'name' => 'cc_stock_changes_after_insert_inventory_source_item',
+                    'table' => 'inventory_source_item',
+                    'deps' => ['inventory_source_stock_link'],
+                    'timing' => 'INSERT',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT NEW.sku, sslink.stock_id, NOW()
+                        FROM {$stockLinkTable} sslink
+                        WHERE sslink.source_code = NEW.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_update_inventory_source_item',
+                    'table' => 'inventory_source_item',
+                    'deps' => ['inventory_source_stock_link'],
+                    'timing' => 'UPDATE',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT NEW.sku, sslink.stock_id, NOW()
+                        FROM {$stockLinkTable} sslink
+                        WHERE sslink.source_code = NEW.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_delete_inventory_source_item',
+                    'table' => 'inventory_source_item',
+                    'deps' => ['inventory_source_stock_link'],
+                    'timing' => 'DELETE',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT OLD.sku, sslink.stock_id, NOW()
+                        FROM {$stockLinkTable} sslink
+                        WHERE sslink.source_code = OLD.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_insert_inventory_reservation',
+                    'table' => 'inventory_reservation',
+                    'deps' => [],
+                    'timing' => 'INSERT',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        VALUES (NEW.sku, NEW.stock_id, NOW())"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_insert_inventory_source_stock_link',
+                    'table' => 'inventory_source_stock_link',
+                    'deps' => ['inventory_source_item'],
+                    'timing' => 'INSERT',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT isi.sku, NEW.stock_id, NOW()
+                        FROM {$sourceItemTable} isi
+                        WHERE isi.source_code = NEW.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_delete_inventory_source_stock_link',
+                    'table' => 'inventory_source_stock_link',
+                    'deps' => ['inventory_source_item'],
+                    'timing' => 'DELETE',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT isi.sku, OLD.stock_id, NOW()
+                        FROM {$sourceItemTable} isi
+                        WHERE isi.source_code = OLD.source_code"
+                ]
+            ];
+            foreach ($feedTriggers as $feedTrigger) {
+                $sourceTable = $setup->getTable($feedTrigger['table']);
+                if (!$conn->isTableExists($sourceTable)) {
+                    continue;
+                }
+                $missingDep = false;
+                foreach ($feedTrigger['deps'] as $depTable) {
+                    if (!$conn->isTableExists($setup->getTable($depTable))) {
+                        $missingDep = true;
+                        break;
+                    }
+                }
+                if ($missingDep) {
+                    continue;
+                }
+                $triggerExists = $conn->fetchOne(
+                    "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS
+                     WHERE TRIGGER_NAME = :trigger_name AND TRIGGER_SCHEMA = DATABASE()",
+                    ['trigger_name' => $feedTrigger['name']]
+                );
+                if ($triggerExists) {
+                    continue;
+                }
+                $triggerSql = "CREATE TRIGGER {$feedTrigger['name']}
+                    AFTER {$feedTrigger['timing']} ON {$sourceTable}
+                    FOR EACH ROW
+                        {$feedTrigger['body']};";
+                $conn->getConnection()->exec($triggerSql);
+            }
+        }
+
         $setup->endSetup();
     }
 }
