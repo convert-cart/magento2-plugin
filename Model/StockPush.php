@@ -157,9 +157,13 @@ class StockPush
         $stateTable = $this->resourceConnection->getTableName(self::TABLE_STATE);
         $lastId = $this->getCursor($connection, $stateTable, $websiteCode);
         for ($batch = 0; $batch < self::MAX_BATCHES_PER_RUN; $batch++) {
+            // One row per SKU (latest event): pushes carry current state,
+            // not deltas, so older rows for the same SKU are superseded.
+            // Advancing the cursor to the batch's max id only skips rows
+            // for SKUs that have a *later* event in a following batch.
             $rows = $connection->fetchAll(
-                'SELECT id, sku, changed_at FROM ' . $changesTable
-                . ' WHERE id > ? AND stock_id = ? ORDER BY id LIMIT '
+                'SELECT sku, MAX(id) AS id, MAX(changed_at) AS changed_at FROM ' . $changesTable
+                . ' WHERE id > ? AND stock_id = ? GROUP BY sku ORDER BY id LIMIT '
                 . self::MAX_BATCH_ROWS,
                 [$lastId, $stockId]
             );
@@ -343,11 +347,15 @@ class StockPush
      *
      * Source items linked to the stock contribute quantity only when
      * status = 1; reservations are append-only so their signed sum
-     * self-compensates. The feed is stock-scoped, so every entity that
-     * reaches this method belongs to this stock: SKUs with no source
-     * item left (deleted or unassigned) are emitted with the
-     * reservation-adjusted remainder rather than skipped, so a sold-out
-     * product cannot stay stale upstream.
+     * self-compensates. This is exactly the number Magento's own
+     * get-product-salable-quantity endpoint returns — manage_stock,
+     * is_in_stock and the out-of-stock threshold (min_qty) gate
+     * purchasability elsewhere and are intentionally not folded in.
+     * The feed is stock-scoped, so every entity that reaches this method
+     * belongs to this stock: SKUs with no source item left (deleted or
+     * unassigned) are emitted with the reservation-adjusted remainder
+     * rather than skipped, so a sold-out product cannot stay stale
+     * upstream.
      *
      * @param AdapterInterface $connection      DB connection
      * @param int              $stockId         Stock id
