@@ -70,7 +70,9 @@ class Uninstall implements UninstallInterface
                 'cc_stock_changes_after_insert_inventory_source_item',
                 'cc_stock_changes_after_update_inventory_source_item',
                 'cc_stock_changes_after_delete_inventory_source_item',
-                'cc_stock_changes_after_insert_inventory_reservation'
+                'cc_stock_changes_after_insert_inventory_reservation',
+                'cc_stock_changes_after_insert_inventory_source_stock_link',
+                'cc_stock_changes_after_delete_inventory_source_stock_link'
             ];
             foreach ($triggerNames as $triggerName) {
                 $triggerExists = $conn->fetchOne(
@@ -101,7 +103,7 @@ class Uninstall implements UninstallInterface
             $conn->delete($setup->getTable('setup_module'), ['module = ?' => 'Convertcart_Analytics']);
 
             $this->logger->info('Removing module configurations from core_config_data...');
-            $conn->delete($setup->getTable('core_config_data'), ['path LIKE ?' => 'convertcart_analytics/%']);
+            $conn->delete($setup->getTable('core_config_data'), ['path LIKE ?' => 'convertcart/%']);
             $setup->endSetup();
             $this->logger->info('Convertcart_Analytics Uninstall completed successfully.');
         } catch (\Exception $e) {

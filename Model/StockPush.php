@@ -158,9 +158,10 @@ class StockPush
         $lastId = $this->getCursor($connection, $stateTable, $websiteCode);
         for ($batch = 0; $batch < self::MAX_BATCHES_PER_RUN; $batch++) {
             $rows = $connection->fetchAll(
-                'SELECT id, sku, changed_at FROM ' . $changesTable . ' WHERE id > ? ORDER BY id LIMIT '
+                'SELECT id, sku, changed_at FROM ' . $changesTable
+                . ' WHERE id > ? AND stock_id = ? ORDER BY id LIMIT '
                 . self::MAX_BATCH_ROWS,
-                [$lastId]
+                [$lastId, $stockId]
             );
             if (empty($rows)) {
                 return;
@@ -342,8 +343,11 @@ class StockPush
      *
      * Source items linked to the stock contribute quantity only when
      * status = 1; reservations are append-only so their signed sum
-     * self-compensates. SKUs with no source item in this stock are
-     * skipped entirely rather than pushed as zero.
+     * self-compensates. The feed is stock-scoped, so every entity that
+     * reaches this method belongs to this stock: SKUs with no source
+     * item left (deleted or unassigned) are emitted with the
+     * reservation-adjusted remainder rather than skipped, so a sold-out
+     * product cannot stay stale upstream.
      *
      * @param AdapterInterface $connection      DB connection
      * @param int              $stockId         Stock id
@@ -385,23 +389,23 @@ class StockPush
             array_merge([$stockId], $skus)
         );
 
+        $srcMap = [];
+        foreach ($srcRows as $row) {
+            $srcMap[$row['sku']] = (float)$row['src_qty'];
+        }
         $rsvMap = [];
         foreach ($rsvRows as $row) {
             $rsvMap[$row['sku']] = (float)$row['rsv_qty'];
         }
         $changes = [];
-        foreach ($srcRows as $row) {
-            $sku = $row['sku'];
-            if (!isset($entities[$sku])) {
-                continue;
-            }
+        foreach ($entities as $sku => $entityId) {
             $change = [
-                'id' => $entities[$sku],
+                'id' => $entityId,
                 'sku' => $sku,
-                'salableQuantity' => (float)$row['src_qty'] + (isset($rsvMap[$sku]) ? $rsvMap[$sku] : 0.0),
+                'salableQuantity' => ($srcMap[$sku] ?? 0.0) + ($rsvMap[$sku] ?? 0.0),
             ];
             if ($includeQuantity) {
-                $change['quantity'] = (float)$row['src_qty'];
+                $change['quantity'] = $srcMap[$sku] ?? 0.0;
             }
             $changes[] = $change;
         }

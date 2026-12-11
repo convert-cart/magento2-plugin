@@ -101,7 +101,9 @@ class PluginInfo implements PluginInfoInterface
             'cc_stock_changes_after_insert_inventory_source_item',
             'cc_stock_changes_after_update_inventory_source_item',
             'cc_stock_changes_after_delete_inventory_source_item',
-            'cc_stock_changes_after_insert_inventory_reservation'
+            'cc_stock_changes_after_insert_inventory_reservation',
+            'cc_stock_changes_after_insert_inventory_source_stock_link',
+            'cc_stock_changes_after_delete_inventory_source_stock_link'
         ];
 
         // Raw SQL is required here to detect triggers in the database (Magento API does not provide this)

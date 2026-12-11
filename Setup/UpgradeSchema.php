@@ -146,6 +146,10 @@ class UpgradeSchema implements \Magento\Framework\Setup\UpgradeSchemaInterface
                         null,
                         ['nullable' => false, 'default' => Table::TIMESTAMP_INIT]
                     )
+                    ->addIndex(
+                        $setup->getIdxName('convertcart_stock_changes', ['changed_at']),
+                        ['changed_at']
+                    )
                     ->setOption('charset', 'utf8');
                 $conn->createTable($table);
             }
@@ -175,15 +179,81 @@ class UpgradeSchema implements \Magento\Framework\Setup\UpgradeSchemaInterface
                 $conn->createTable($table);
             }
 
+            $sourceItemTable = $setup->getTable('inventory_source_item');
+            $stockLinkTable = $setup->getTable('inventory_source_stock_link');
             $feedTriggers = [
-                ['name' => 'cc_stock_changes_after_insert_inventory_source_item', 'table' => 'inventory_source_item', 'timing' => 'INSERT', 'row' => 'NEW'],
-                ['name' => 'cc_stock_changes_after_update_inventory_source_item', 'table' => 'inventory_source_item', 'timing' => 'UPDATE', 'row' => 'NEW'],
-                ['name' => 'cc_stock_changes_after_delete_inventory_source_item', 'table' => 'inventory_source_item', 'timing' => 'DELETE', 'row' => 'OLD'],
-                ['name' => 'cc_stock_changes_after_insert_inventory_reservation', 'table' => 'inventory_reservation', 'timing' => 'INSERT', 'row' => 'NEW']
+                [
+                    'name' => 'cc_stock_changes_after_insert_inventory_source_item',
+                    'table' => 'inventory_source_item',
+                    'deps' => ['inventory_source_stock_link'],
+                    'timing' => 'INSERT',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT NEW.sku, sslink.stock_id, NOW()
+                        FROM {$stockLinkTable} sslink
+                        WHERE sslink.source_code = NEW.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_update_inventory_source_item',
+                    'table' => 'inventory_source_item',
+                    'deps' => ['inventory_source_stock_link'],
+                    'timing' => 'UPDATE',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT NEW.sku, sslink.stock_id, NOW()
+                        FROM {$stockLinkTable} sslink
+                        WHERE sslink.source_code = NEW.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_delete_inventory_source_item',
+                    'table' => 'inventory_source_item',
+                    'deps' => ['inventory_source_stock_link'],
+                    'timing' => 'DELETE',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT OLD.sku, sslink.stock_id, NOW()
+                        FROM {$stockLinkTable} sslink
+                        WHERE sslink.source_code = OLD.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_insert_inventory_reservation',
+                    'table' => 'inventory_reservation',
+                    'deps' => [],
+                    'timing' => 'INSERT',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        VALUES (NEW.sku, NEW.stock_id, NOW())"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_insert_inventory_source_stock_link',
+                    'table' => 'inventory_source_stock_link',
+                    'deps' => ['inventory_source_item'],
+                    'timing' => 'INSERT',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT isi.sku, NEW.stock_id, NOW()
+                        FROM {$sourceItemTable} isi
+                        WHERE isi.source_code = NEW.source_code"
+                ],
+                [
+                    'name' => 'cc_stock_changes_after_delete_inventory_source_stock_link',
+                    'table' => 'inventory_source_stock_link',
+                    'deps' => ['inventory_source_item'],
+                    'timing' => 'DELETE',
+                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
+                        SELECT isi.sku, OLD.stock_id, NOW()
+                        FROM {$sourceItemTable} isi
+                        WHERE isi.source_code = OLD.source_code"
+                ]
             ];
             foreach ($feedTriggers as $feedTrigger) {
                 $sourceTable = $setup->getTable($feedTrigger['table']);
                 if (!$conn->isTableExists($sourceTable)) {
+                    continue;
+                }
+                $missingDep = false;
+                foreach ($feedTrigger['deps'] as $depTable) {
+                    if (!$conn->isTableExists($setup->getTable($depTable))) {
+                        $missingDep = true;
+                        break;
+                    }
+                }
+                if ($missingDep) {
                     continue;
                 }
                 $triggerExists = $conn->fetchOne(
@@ -194,11 +264,10 @@ class UpgradeSchema implements \Magento\Framework\Setup\UpgradeSchemaInterface
                 if ($triggerExists) {
                     continue;
                 }
-                $rowRef = $feedTrigger['row'];
                 $triggerSql = "CREATE TRIGGER {$feedTrigger['name']}
                     AFTER {$feedTrigger['timing']} ON {$sourceTable}
                     FOR EACH ROW
-                        INSERT INTO {$stockChangesTable} (sku, changed_at) VALUES ({$rowRef}.sku, NOW());";
+                        {$feedTrigger['body']};";
                 $conn->getConnection()->exec($triggerSql);
             }
         }
