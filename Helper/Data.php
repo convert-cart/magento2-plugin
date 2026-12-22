@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Convertcart\Analytics\Helper;
 
+use Magento\Framework\Encryption\EncryptorInterface;
 use Magento\Framework\Module\ModuleListInterface;
 use Magento\Store\Model\StoreManagerInterface;
 
@@ -31,22 +32,30 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
     protected $storeManager;
 
     /**
+     * @var EncryptorInterface
+     */
+    protected $encryptor;
+
+    /**
      * Constructor for the Helper Data class.
      *
      * @param \Magento\Framework\App\Helper\Context              $context     Helper context
      * @param \Magento\Framework\App\Config\ScopeConfigInterface $scopeConfig Scope config
      * @param ModuleListInterface                                $moduleList  Module list
      * @param StoreManagerInterface                              $storeManager Store manager
+     * @param EncryptorInterface                                 $encryptor   Encryptor
      */
     public function __construct(
         \Magento\Framework\App\Helper\Context $context,
         \Magento\Framework\App\Config\ScopeConfigInterface $scopeConfig,
         ModuleListInterface $moduleList,
-        StoreManagerInterface $storeManager
+        StoreManagerInterface $storeManager,
+        EncryptorInterface $encryptor
     ) {
         $this->scopeConfig = $scopeConfig;
         $this->moduleList = $moduleList;
         $this->storeManager = $storeManager;
+        $this->encryptor = $encryptor;
         parent::__construct($context);
     }
 
@@ -158,10 +167,14 @@ class Data extends \Magento\Framework\App\Helper\AbstractHelper
                 $domainId = null;
             }
         }
+        // push_secret is stored encrypted (obscure field backend); scopeConfig
+        // returns the raw ciphertext so it must be decrypted before use —
+        // otherwise pushes send ciphertext as the secret and cannot auth.
+        $secret = $this->scopeConfig->getValue($basePath . 'push_secret', $scope, $websiteCode);
         return [
             'domain_id' => $domainId,
             'data_source_id' => $this->scopeConfig->getValue($basePath . 'push_datasource_id', $scope, $websiteCode),
-            'secret' => $this->scopeConfig->getValue($basePath . 'push_secret', $scope, $websiteCode),
+            'secret' => $secret ? $this->encryptor->decrypt($secret) : null,
             'endpoint' => $this->scopeConfig->getValue($basePath . 'push_endpoint', $scope, $websiteCode),
             'push_quantity' => (bool)$this->scopeConfig->getValue($basePath . 'push_quantity', $scope, $websiteCode),
         ];
