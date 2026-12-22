@@ -16,15 +16,24 @@ class InstallSchema implements InstallSchemaInterface
      * @var LoggerInterface
      */
     protected $logger;
+
+    /**
+     * @var Triggers
+     */
+    protected $triggers;
+
     /**
      * InstallSchema constructor.
      *
      * @param LoggerInterface $logger Logger
+     * @param Triggers        $triggers Trigger definitions
      */
     public function __construct(
-        LoggerInterface $logger
+        LoggerInterface $logger,
+        Triggers $triggers
     ) {
         $this->logger = $logger;
+        $this->triggers = $triggers;
     }
     /**
      * Create table and triggers
@@ -81,80 +90,89 @@ class InstallSchema implements InstallSchemaInterface
                 $this->logger->info("Convertcart_Analytics: Table already exists.");
             }
 
-            $triggers = [
-                'update_cpe_after_insert_catalog_product_entity_decimal' => "
-                    CREATE TRIGGER update_cpe_after_insert_catalog_product_entity_decimal
-                    AFTER INSERT ON " . $setup->getTable('catalog_product_entity_decimal') . "
-                    FOR EACH ROW
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE entity_id = NEW.entity_id;",
-                'update_cpe_after_update_catalog_product_entity_decimal' => "
-                    CREATE TRIGGER update_cpe_after_update_catalog_product_entity_decimal
-                    AFTER UPDATE ON " . $setup->getTable('catalog_product_entity_decimal') . "
-                    FOR EACH ROW
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE entity_id = NEW.entity_id;",
-                'update_cpe_after_insert_catalog_inventory_stock_item' => "
-                    CREATE TRIGGER update_cpe_after_insert_catalog_inventory_stock_item
-                    AFTER INSERT ON " . $setup->getTable('cataloginventory_stock_item') . "
-                    FOR EACH ROW
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE entity_id = NEW.product_id;",
-                'update_cpe_after_update_catalog_inventory_stock_item' => "
-                    CREATE TRIGGER update_cpe_after_update_catalog_inventory_stock_item
-                    AFTER UPDATE ON " . $setup->getTable('cataloginventory_stock_item') . "
-                    FOR EACH ROW
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE entity_id = NEW.product_id;",
-                'update_cpe_after_insert_inventory_source_item' => "
-                    CREATE TRIGGER update_cpe_after_insert_inventory_source_item
-                    AFTER INSERT ON " . $setup->getTable('inventory_source_item') . "
-                    FOR EACH ROW
-                    BEGIN
-                        UPDATE " . $setup->getTable('catalog_product_entity') . " AS parent
-                        INNER JOIN " . $setup->getTable('catalog_product_relation') . " AS rel ON rel.parent_id = parent.entity_id
-                        INNER JOIN " . $setup->getTable('catalog_product_entity') . " AS child ON child.entity_id = rel.child_id
-                        SET parent.updated_at = NOW()
-                        WHERE child.sku = NEW.sku;
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE sku = NEW.sku;
-                    END",
-                'update_cpe_after_update_inventory_source_item' => "
-                    CREATE TRIGGER update_cpe_after_update_inventory_source_item
-                    AFTER UPDATE ON " . $setup->getTable('inventory_source_item') . "
-                    FOR EACH ROW
-                    BEGIN
-                        UPDATE " . $setup->getTable('catalog_product_entity') . " AS parent
-                        INNER JOIN " . $setup->getTable('catalog_product_relation') . " AS rel ON rel.parent_id = parent.entity_id
-                        INNER JOIN " . $setup->getTable('catalog_product_entity') . " AS child ON child.entity_id = rel.child_id
-                        SET parent.updated_at = NOW()
-                        WHERE child.sku = NEW.sku;
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE sku = NEW.sku;
-                    END",
-                'update_cpe_after_insert_inventory_reservation' => "
-                    CREATE TRIGGER update_cpe_after_insert_inventory_reservation
-                    AFTER INSERT ON " . $setup->getTable('inventory_reservation') . "
-                    FOR EACH ROW
-                    BEGIN
-                        UPDATE " . $setup->getTable('catalog_product_entity') . " AS parent
-                        INNER JOIN " . $setup->getTable('catalog_product_relation') . " AS rel ON rel.parent_id = parent.entity_id
-                        INNER JOIN " . $setup->getTable('catalog_product_entity') . " AS child ON child.entity_id = rel.child_id
-                        SET parent.updated_at = NOW()
-                        WHERE child.sku = NEW.sku;
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE sku = NEW.sku;
-                    END"
-            ];
+            $stockChangesTable = $setup->getTable('convertcart_stock_changes');
+            if (!$conn->isTableExists($stockChangesTable)) {
+                $this->logger->info("Convertcart_Analytics: Creating table: {$stockChangesTable}");
+                $table = $conn->newTable($stockChangesTable)
+                    ->addColumn(
+                        'id',
+                        Table::TYPE_INTEGER,
+                        null,
+                        ['unsigned' => true, 'nullable' => false, 'auto_increment' => true, 'primary' => true],
+                        'ID'
+                    )
+                    ->addColumn(
+                        'sku',
+                        Table::TYPE_TEXT,
+                        64,
+                        ['nullable' => false],
+                        'SKU'
+                    )
+                    ->addColumn(
+                        'product_id',
+                        Table::TYPE_INTEGER,
+                        null,
+                        ['unsigned' => true, 'nullable' => true],
+                        'Product ID'
+                    )
+                    ->addColumn(
+                        'stock_id',
+                        Table::TYPE_SMALLINT,
+                        null,
+                        ['unsigned' => true, 'nullable' => true],
+                        'Stock ID'
+                    )
+                    ->addColumn(
+                        'changed_at',
+                        Table::TYPE_TIMESTAMP,
+                        null,
+                        ['nullable' => false, 'default' => Table::TIMESTAMP_INIT],
+                        'Changed At'
+                    )
+                    ->addIndex(
+                        $setup->getIdxName('convertcart_stock_changes', ['changed_at']),
+                        ['changed_at']
+                    )
+                    ->setComment('Convertcart Stock Changes Feed')
+                    ->setOption('charset', 'utf8');
+                $conn->createTable($table);
+            }
 
-            foreach ($triggers as $triggerName => $triggerSql) {
+            $stockChangesStateTable = $setup->getTable('convertcart_stock_changes_state');
+            if (!$conn->isTableExists($stockChangesStateTable)) {
+                $this->logger->info("Convertcart_Analytics: Creating table: {$stockChangesStateTable}");
+                $table = $conn->newTable($stockChangesStateTable)
+                    ->addColumn(
+                        'website_code',
+                        Table::TYPE_TEXT,
+                        64,
+                        ['nullable' => false, 'primary' => true],
+                        'Website Code'
+                    )
+                    ->addColumn(
+                        'last_id',
+                        Table::TYPE_INTEGER,
+                        null,
+                        ['unsigned' => true, 'nullable' => false, 'default' => 0],
+                        'Last Processed Change ID'
+                    )
+                    ->addColumn(
+                        'updated_at',
+                        Table::TYPE_TIMESTAMP,
+                        null,
+                        ['nullable' => false, 'default' => Table::TIMESTAMP_INIT],
+                        'Updated At'
+                    )
+                    ->setComment('Convertcart Stock Changes Push State')
+                    ->setOption('charset', 'utf8');
+                $conn->createTable($table);
+            }
+
+            foreach ($this->triggers->getAll() as $triggerName => $trigger) {
+                if (!$conn->isTableExists($trigger['table'])) {
+                    $this->logger->info("Convertcart_Analytics: Skipping {$triggerName}, table missing.");
+                    continue;
+                }
                 $triggerExists = $conn->fetchOne(
                     "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS 
                      WHERE TRIGGER_NAME = :trigger_name AND TRIGGER_SCHEMA = DATABASE()",
@@ -162,11 +180,41 @@ class InstallSchema implements InstallSchemaInterface
                 );
                 if (!$triggerExists) {
                     try {
-                        $conn->getConnection()->exec($triggerSql);
+                        $conn->getConnection()->exec($trigger['sql']);
                     } catch (\Exception $e) {
                         throw $e;
                     }
                 }
+            }
+
+            foreach ($this->triggers->getFeedTriggers() as $feedTrigger) {
+                $sourceTable = $setup->getTable($feedTrigger['table']);
+                if (!$conn->isTableExists($sourceTable)) {
+                    continue;
+                }
+                $missingDep = false;
+                foreach ($feedTrigger['deps'] as $depTable) {
+                    if (!$conn->isTableExists($setup->getTable($depTable))) {
+                        $missingDep = true;
+                        break;
+                    }
+                }
+                if ($missingDep) {
+                    continue;
+                }
+                $triggerExists = $conn->fetchOne(
+                    "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS
+                     WHERE TRIGGER_NAME = :trigger_name AND TRIGGER_SCHEMA = DATABASE()",
+                    ['trigger_name' => $feedTrigger['name']]
+                );
+                if ($triggerExists) {
+                    continue;
+                }
+                $triggerSql = "CREATE TRIGGER {$feedTrigger['name']}
+                    AFTER {$feedTrigger['timing']} ON {$sourceTable}
+                    FOR EACH ROW
+                        {$feedTrigger['body']};";
+                $conn->getConnection()->exec($triggerSql);
             }
             $setup->endSetup();
         } catch (\Exception $e) {

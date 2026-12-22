@@ -20,13 +20,20 @@ class Uninstall implements UninstallInterface
      * Constructor for logging
      */
     /**
+     * @var Triggers
+     */
+    protected $triggers;
+
+    /**
      * Constructor for Uninstall class.
      *
      * @param LoggerInterface $logger Logger instance
+     * @param Triggers        $triggers Trigger definitions
      */
-    public function __construct(LoggerInterface $logger)
+    public function __construct(LoggerInterface $logger, Triggers $triggers)
     {
         $this->logger = $logger;
+        $this->triggers = $triggers;
     }
     /**
      * Drop table, remove triggers, and clean database
@@ -59,15 +66,7 @@ class Uninstall implements UninstallInterface
                 $conn->dropTable($tableName);
             }
 
-            $triggerNames = [
-                'update_cpe_after_insert_catalog_product_entity_decimal',
-                'update_cpe_after_update_catalog_product_entity_decimal',
-                'update_cpe_after_insert_catalog_inventory_stock_item',
-                'update_cpe_after_update_catalog_inventory_stock_item',
-                'update_cpe_after_insert_inventory_source_item',
-                'update_cpe_after_update_inventory_source_item',
-                'update_cpe_after_insert_inventory_reservation'
-            ];
+            $triggerNames = $this->triggers->getNames();
             foreach ($triggerNames as $triggerName) {
                 $triggerExists = $conn->fetchOne(
                     "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS 
@@ -85,11 +84,19 @@ class Uninstall implements UninstallInterface
                 }
             }
 
+            foreach (['convertcart_stock_changes', 'convertcart_stock_changes_state'] as $feedTable) {
+                $feedTableName = $setup->getTable($feedTable);
+                if ($conn->isTableExists($feedTableName)) {
+                    $this->logger->info("Dropping table: $feedTableName");
+                    $conn->dropTable($feedTableName);
+                }
+            }
+
             $this->logger->info('Removing module entry from setup_module...');
             $conn->delete($setup->getTable('setup_module'), ['module = ?' => 'Convertcart_Analytics']);
 
             $this->logger->info('Removing module configurations from core_config_data...');
-            $conn->delete($setup->getTable('core_config_data'), ['path LIKE ?' => 'convertcart_analytics/%']);
+            $conn->delete($setup->getTable('core_config_data'), ['path LIKE ?' => 'convertcart/%']);
             $setup->endSetup();
             $this->logger->info('Convertcart_Analytics Uninstall completed successfully.');
         } catch (\Exception $e) {
