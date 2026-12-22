@@ -20,13 +20,20 @@ class Uninstall implements UninstallInterface
      * Constructor for logging
      */
     /**
+     * @var Triggers
+     */
+    protected $triggers;
+
+    /**
      * Constructor for Uninstall class.
      *
      * @param LoggerInterface $logger Logger instance
+     * @param Triggers        $triggers Trigger definitions
      */
-    public function __construct(LoggerInterface $logger)
+    public function __construct(LoggerInterface $logger, Triggers $triggers)
     {
         $this->logger = $logger;
+        $this->triggers = $triggers;
     }
     /**
      * Drop table, remove triggers, and clean database
@@ -59,21 +66,7 @@ class Uninstall implements UninstallInterface
                 $conn->dropTable($tableName);
             }
 
-            $triggerNames = [
-                'update_cpe_after_insert_catalog_product_entity_decimal',
-                'update_cpe_after_update_catalog_product_entity_decimal',
-                'update_cpe_after_insert_catalog_inventory_stock_item',
-                'update_cpe_after_update_catalog_inventory_stock_item',
-                'update_cpe_after_insert_inventory_source_item',
-                'update_cpe_after_update_inventory_source_item',
-                'update_cpe_after_insert_inventory_reservation',
-                'cc_stock_changes_after_insert_inventory_source_item',
-                'cc_stock_changes_after_update_inventory_source_item',
-                'cc_stock_changes_after_delete_inventory_source_item',
-                'cc_stock_changes_after_insert_inventory_reservation',
-                'cc_stock_changes_after_insert_inventory_source_stock_link',
-                'cc_stock_changes_after_delete_inventory_source_stock_link'
-            ];
+            $triggerNames = $this->triggers->getNames();
             foreach ($triggerNames as $triggerName) {
                 $triggerExists = $conn->fetchOne(
                     "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS 

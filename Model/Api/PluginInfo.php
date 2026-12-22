@@ -9,6 +9,7 @@ use Magento\Framework\DB\Adapter\AdapterInterface;
 use Magento\Framework\DataObject;
 use Convertcart\Analytics\Model\Data\PluginInfoFactory;
 use Convertcart\Analytics\Logger\Logger;
+use Convertcart\Analytics\Setup\Triggers;
 use Magento\Framework\App\ProductMetadataInterface;
 
 class PluginInfo implements PluginInfoInterface
@@ -44,6 +45,11 @@ class PluginInfo implements PluginInfoInterface
     protected $productMetadata;
 
     /**
+     * @var Triggers
+     */
+    protected $triggers;
+
+    /**
      * Constructor.
      *
      * @param ResourceConnection       $resourceConnection
@@ -51,13 +57,15 @@ class PluginInfo implements PluginInfoInterface
      * @param Logger                   $logger
      * @param PluginInfoFactory        $pluginInfoFactory
      * @param ProductMetadataInterface $productMetadata
+     * @param Triggers                 $triggers
      */
     public function __construct(
         ResourceConnection $resourceConnection,
         ModuleListInterface $moduleList,
         Logger $logger,
         PluginInfoFactory $pluginInfoFactory,
-        ProductMetadataInterface $productMetadata
+        ProductMetadataInterface $productMetadata,
+        Triggers $triggers
     ) {
         $this->resourceConnection = $resourceConnection;
         $this->moduleList = $moduleList;
@@ -65,6 +73,7 @@ class PluginInfo implements PluginInfoInterface
         $this->logger = $logger;
         $this->pluginInfoFactory = $pluginInfoFactory;
         $this->productMetadata = $productMetadata;
+        $this->triggers = $triggers;
     }
 
     /**
@@ -93,18 +102,7 @@ class PluginInfo implements PluginInfoInterface
             $tablesExist[$table] = in_array($tableName, $existingTables);
         }
 
-        $requiredTriggers = [
-            'update_cpe_after_insert_catalog_product_entity_decimal',
-            'update_cpe_after_update_catalog_product_entity_decimal',
-            'update_cpe_after_insert_catalog_inventory_stock_item',
-            'update_cpe_after_update_catalog_inventory_stock_item',
-            'cc_stock_changes_after_insert_inventory_source_item',
-            'cc_stock_changes_after_update_inventory_source_item',
-            'cc_stock_changes_after_delete_inventory_source_item',
-            'cc_stock_changes_after_insert_inventory_reservation',
-            'cc_stock_changes_after_insert_inventory_source_stock_link',
-            'cc_stock_changes_after_delete_inventory_source_stock_link'
-        ];
+        $requiredTriggers = $this->triggers->getNames();
 
         // Raw SQL is required here to detect triggers in the database (Magento API does not provide this)
         // @codingStandardsIgnoreLine

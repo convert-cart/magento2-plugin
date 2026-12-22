@@ -10,6 +10,22 @@ use Magento\Framework\DB\Ddl\Table;
 class UpgradeSchema implements \Magento\Framework\Setup\UpgradeSchemaInterface
 {
     /**
+     * @var Triggers
+     */
+    protected $triggers;
+
+    /**
+     * UpgradeSchema constructor.
+     *
+     * @param Triggers $triggers Trigger definitions
+     */
+    public function __construct(
+        Triggers $triggers
+    ) {
+        $this->triggers = $triggers;
+    }
+
+    /**
      * Upgrades the database schema for the Convertcart Analytics module.
      *
      * @param SchemaSetupInterface   $setup   Schema setup
@@ -52,63 +68,6 @@ class UpgradeSchema implements \Magento\Framework\Setup\UpgradeSchemaInterface
                     )
                     ->setOption('charset', 'utf8');
                 $conn->createTable($table);
-            }
-        }
-
-        if (version_compare($context->getVersion(), '1.0.20', '<')) {
-            $triggers = [
-                'update_cpe_after_insert_inventory_source_item' => "
-                    CREATE TRIGGER update_cpe_after_insert_inventory_source_item
-                    AFTER INSERT ON " . $setup->getTable('inventory_source_item') . "
-                    FOR EACH ROW
-                    BEGIN
-                        UPDATE " . $setup->getTable('catalog_product_entity') . " AS parent
-                        INNER JOIN " . $setup->getTable('catalog_product_relation') . " AS rel ON rel.parent_id = parent.entity_id
-                        INNER JOIN " . $setup->getTable('catalog_product_entity') . " AS child ON child.entity_id = rel.child_id
-                        SET parent.updated_at = NOW()
-                        WHERE child.sku = NEW.sku;
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE sku = NEW.sku;
-                    END",
-                'update_cpe_after_update_inventory_source_item' => "
-                    CREATE TRIGGER update_cpe_after_update_inventory_source_item
-                    AFTER UPDATE ON " . $setup->getTable('inventory_source_item') . "
-                    FOR EACH ROW
-                    BEGIN
-                        UPDATE " . $setup->getTable('catalog_product_entity') . " AS parent
-                        INNER JOIN " . $setup->getTable('catalog_product_relation') . " AS rel ON rel.parent_id = parent.entity_id
-                        INNER JOIN " . $setup->getTable('catalog_product_entity') . " AS child ON child.entity_id = rel.child_id
-                        SET parent.updated_at = NOW()
-                        WHERE child.sku = NEW.sku;
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE sku = NEW.sku;
-                    END",
-                'update_cpe_after_insert_inventory_reservation' => "
-                    CREATE TRIGGER update_cpe_after_insert_inventory_reservation
-                    AFTER INSERT ON " . $setup->getTable('inventory_reservation') . "
-                    FOR EACH ROW
-                    BEGIN
-                        UPDATE " . $setup->getTable('catalog_product_entity') . " AS parent
-                        INNER JOIN " . $setup->getTable('catalog_product_relation') . " AS rel ON rel.parent_id = parent.entity_id
-                        INNER JOIN " . $setup->getTable('catalog_product_entity') . " AS child ON child.entity_id = rel.child_id
-                        SET parent.updated_at = NOW()
-                        WHERE child.sku = NEW.sku;
-                        UPDATE " . $setup->getTable('catalog_product_entity') . "
-                        SET updated_at = NOW()
-                        WHERE sku = NEW.sku;
-                    END"
-            ];
-            foreach ($triggers as $triggerName => $triggerSql) {
-                $triggerExists = $conn->fetchOne(
-                    "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS
-                     WHERE TRIGGER_NAME = :trigger_name AND TRIGGER_SCHEMA = DATABASE()",
-                    ['trigger_name' => $triggerName]
-                );
-                if (!$triggerExists) {
-                    $conn->getConnection()->exec($triggerSql);
-                }
             }
         }
 
@@ -179,69 +138,28 @@ class UpgradeSchema implements \Magento\Framework\Setup\UpgradeSchemaInterface
                 $conn->createTable($table);
             }
 
-            $sourceItemTable = $setup->getTable('inventory_source_item');
-            $stockLinkTable = $setup->getTable('inventory_source_stock_link');
-            $feedTriggers = [
-                [
-                    'name' => 'cc_stock_changes_after_insert_inventory_source_item',
-                    'table' => 'inventory_source_item',
-                    'deps' => ['inventory_source_stock_link'],
-                    'timing' => 'INSERT',
-                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
-                        SELECT NEW.sku, sslink.stock_id, NOW()
-                        FROM {$stockLinkTable} sslink
-                        WHERE sslink.source_code = NEW.source_code"
-                ],
-                [
-                    'name' => 'cc_stock_changes_after_update_inventory_source_item',
-                    'table' => 'inventory_source_item',
-                    'deps' => ['inventory_source_stock_link'],
-                    'timing' => 'UPDATE',
-                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
-                        SELECT NEW.sku, sslink.stock_id, NOW()
-                        FROM {$stockLinkTable} sslink
-                        WHERE sslink.source_code = NEW.source_code"
-                ],
-                [
-                    'name' => 'cc_stock_changes_after_delete_inventory_source_item',
-                    'table' => 'inventory_source_item',
-                    'deps' => ['inventory_source_stock_link'],
-                    'timing' => 'DELETE',
-                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
-                        SELECT OLD.sku, sslink.stock_id, NOW()
-                        FROM {$stockLinkTable} sslink
-                        WHERE sslink.source_code = OLD.source_code"
-                ],
-                [
-                    'name' => 'cc_stock_changes_after_insert_inventory_reservation',
-                    'table' => 'inventory_reservation',
-                    'deps' => [],
-                    'timing' => 'INSERT',
-                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
-                        VALUES (NEW.sku, NEW.stock_id, NOW())"
-                ],
-                [
-                    'name' => 'cc_stock_changes_after_insert_inventory_source_stock_link',
-                    'table' => 'inventory_source_stock_link',
-                    'deps' => ['inventory_source_item'],
-                    'timing' => 'INSERT',
-                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
-                        SELECT isi.sku, NEW.stock_id, NOW()
-                        FROM {$sourceItemTable} isi
-                        WHERE isi.source_code = NEW.source_code"
-                ],
-                [
-                    'name' => 'cc_stock_changes_after_delete_inventory_source_stock_link',
-                    'table' => 'inventory_source_stock_link',
-                    'deps' => ['inventory_source_item'],
-                    'timing' => 'DELETE',
-                    'body' => "INSERT INTO {$stockChangesTable} (sku, stock_id, changed_at)
-                        SELECT isi.sku, OLD.stock_id, NOW()
-                        FROM {$sourceItemTable} isi
-                        WHERE isi.source_code = OLD.source_code"
-                ]
-            ];
-            foreach ($feedTriggers as $feedTrigger) {
+        }
+
+        // Ensure all module triggers — unconditional so a missed or dropped
+        // trigger self-heals on any setup:upgrade, not only at the version
+        // boundary that first shipped it (ccissue: m2-delete-tracking-blindspot).
+        foreach ($this->triggers->getAll() as $triggerName => $trigger) {
+            if (!$conn->isTableExists($trigger['table'])) {
+                continue;
+            }
+            $triggerExists = $conn->fetchOne(
+                "SELECT TRIGGER_NAME FROM information_schema.TRIGGERS
+                 WHERE TRIGGER_NAME = :trigger_name AND TRIGGER_SCHEMA = DATABASE()",
+                ['trigger_name' => $triggerName]
+            );
+            if (!$triggerExists) {
+                $conn->getConnection()->exec($trigger['sql']);
+            }
+        }
+
+        $stockChangesTable = $setup->getTable('convertcart_stock_changes');
+        if ($conn->isTableExists($stockChangesTable)) {
+            foreach ($this->triggers->getFeedTriggers() as $feedTrigger) {
                 $sourceTable = $setup->getTable($feedTrigger['table']);
                 if (!$conn->isTableExists($sourceTable)) {
                     continue;
