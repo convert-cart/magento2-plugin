@@ -92,7 +92,7 @@ class StockPush
             return;
         }
         if (!$this->msiTablesExist($connection)) {
-            $this->logger->debug('Convertcart stock push skipped: MSI tables missing');
+            $this->logger->warning('Convertcart stock push skipped: MSI tables missing');
             return;
         }
         foreach ($this->storeManager->getWebsites() as $website) {
@@ -144,13 +144,25 @@ class StockPush
             return;
         }
         $config = $this->dataHelper->getPushConfig($websiteCode);
-        if (empty($config['domain_id']) || empty($config['data_source_id'])
-            || empty($config['secret']) || empty($config['endpoint'])
-        ) {
+        $missing = [];
+        foreach (['domain_id', 'data_source_id', 'secret', 'endpoint'] as $key) {
+            if (empty($config[$key])) {
+                $missing[] = $key;
+            }
+        }
+        if ($missing) {
+            $this->logger->warning(
+                'Convertcart stock push enabled but incomplete for website ' . $websiteCode
+                . ': missing ' . implode(', ', $missing)
+            );
             return;
         }
         $stockId = $this->resolveStockId($connection, $websiteCode);
         if ($stockId === null) {
+            $this->logger->warning(
+                'Convertcart stock push enabled for website ' . $websiteCode
+                . ' but no stock is mapped to it'
+            );
             return;
         }
         $changesTable = $this->resourceConnection->getTableName(self::TABLE_CHANGES);

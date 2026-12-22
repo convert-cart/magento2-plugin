@@ -102,7 +102,7 @@ class PluginInfo implements PluginInfoInterface
             $tablesExist[$table] = in_array($tableName, $existingTables);
         }
 
-        $requiredTriggers = $this->triggers->getNames();
+        $requiredTriggers = $this->triggers->getRequiredNames($existingTables);
 
         // Raw SQL is required here to detect triggers in the database (Magento API does not provide this)
         // @codingStandardsIgnoreLine

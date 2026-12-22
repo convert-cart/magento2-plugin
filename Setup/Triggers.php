@@ -230,4 +230,41 @@ class Triggers
             array_column($this->getFeedTriggers(), 'name')
         );
     }
+
+    /**
+     * Get the trigger names required on this store right now.
+     *
+     * A trigger is only required when every table it reads or writes
+     * exists — on a non-MSI store the inventory_* triggers legitimately
+     * cannot exist, and before the feed tables are created the
+     * cc_stock_changes_* triggers cannot either. Reporting those as
+     * missing is a false alarm.
+     *
+     * @param string[] $existingTables Physical table names present in the DB
+     *
+     * @return string[]
+     */
+    public function getRequiredNames(array $existingTables): array
+    {
+        $names = [];
+        foreach ($this->getAll() as $name => $def) {
+            if (in_array($def['table'], $existingTables)) {
+                $names[] = $name;
+            }
+        }
+        foreach ($this->getFeedTriggers() as $def) {
+            $required = array_merge([$def['table'], 'convertcart_stock_changes'], $def['deps']);
+            $applicable = true;
+            foreach ($required as $table) {
+                if (!in_array($this->resourceConnection->getTableName($table), $existingTables)) {
+                    $applicable = false;
+                    break;
+                }
+            }
+            if ($applicable) {
+                $names[] = $def['name'];
+            }
+        }
+        return $names;
+    }
 }
