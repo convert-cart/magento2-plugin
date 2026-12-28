@@ -5,5 +5,7 @@
         <attribute code="is_in_stock" type="boolean"/>
         <attribute code="backorders" type="integer"/>
         <attribute code="msi_stock_data" type="string"/>
+        <attribute code="salable_quantity" type="float"/>
+        <attribute code="is_salable" type="boolean"/>
     </extension_attributes>
 </config>
